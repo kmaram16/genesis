@@ -142,6 +142,7 @@
     <div class="grow"></div>
     <span class="padhint" id="padhint">🎮 <span data-t="padOn">¡Mando listo!</span></span>
     <button class="onoff" id="installBtn" style="display:none;padding:7px 14px;font-size:13px;border-radius:999px">📱 <span data-t="install">Instalar</span></button>
+    <button class="onoff" id="muteBtn" title="sonido" style="padding:7px 12px;font-size:15px;border-radius:999px">🔊</button>
     <div class="lang" id="lang">
       <button data-l="es" class="on">ES</button>
       <button data-l="en">EN</button>
@@ -285,7 +286,11 @@
       <div class="moods" id="animA"></div>
       <div class="small" style="margin:10px 0 6px">② &nbsp;<span id="animBName"></span></div>
       <div class="moods" id="animB"></div>
-      <button class="btn pink" id="makeCreature" style="margin-top:14px;font-size:17px;padding:15px 26px" data-t="makeCreature">🧬 ¡Crear criatura!</button>
+      <div class="row" style="margin-top:14px">
+        <button class="btn pink" id="makeCreature" style="font-size:17px;padding:15px 24px" data-t="makeCreature">🧬 ¡Crear criatura!</button>
+        <button class="btn gold" id="surpriseCreature">🎲 <span data-t="surprise">Sorpresa</span></button>
+        <button class="btn ghost" id="shareCreature">📤 <span data-t="share">Compartir</span></button>
+      </div>
       <div id="creatureCard"></div>
       <div class="small" id="creatureColl" style="margin-top:16px"></div>
     </div>
@@ -320,8 +325,9 @@ function stepFx(){
   }
   if(parts.length){requestAnimationFrame(stepFx);}else{fxRun=false;fx.style.display="none";}
 }
-var sndCtx=null;
+var sndCtx=null, muted=(localStorage.getItem("an_muted")==="1");
 function blip(freq,type){
+  if(muted) return;
   try{
     if(!sndCtx)sndCtx=new (window.AudioContext||window.webkitAudioContext)();
     if(sndCtx.state==="suspended")sndCtx.resume();
@@ -356,7 +362,9 @@ var T = {
     t6:"Laboratorio de Criaturas", t6d:"Mezcla dos animales e inventa una criatura que nunca ha existido.",
     creatureHint:"Elige dos animales y pulsa crear. ¡Inventarás una criatura nueva con su propio poder!",
     makeCreature:"🧬 ¡Crear criatura!", power:"Poder", collectionLabel:function(n){return "Tu colección: "+n+" criaturas 🧪";},
-    statStr:"Fuerza", statSpd:"Velocidad", statMag:"Magia",
+    statStr:"Fuerza", statSpd:"Velocidad", statMag:"Magia", surprise:"Sorpresa",
+    shareCreatureOk:"🧬 ¡Enlace copiado! Mándaselo a un amigo para que vea tu criatura",
+    friendCreature:"🧬 ¡La criatura de un amigo!", makeFirst:"¡Crea una criatura primero! 🧬",
     powers:["lanza rayos arcoíris","se vuelve invisible","vuela más rápido que un cohete","hace reír a todos","respira burbujas mágicas","corre sobre el agua","habla todos los idiomas","brilla en la oscuridad","hace crecer flores","detiene el tiempo un segundo","salta hasta la luna","cambia de color"],
     storyHint:"Escribe UNA palabra y pulsa enviar. Se añade a la historia que escribe todo el mundo en vivo.",
     connecting:"Conectando…", send:"Enviar",
@@ -388,7 +396,9 @@ var T = {
     t6:"Creature Lab", t6d:"Mix two animals and invent a creature that has never existed.",
     creatureHint:"Pick two animals and press create. You'll invent a brand-new creature with its own power!",
     makeCreature:"🧬 Create creature!", power:"Power", collectionLabel:function(n){return "Your collection: "+n+" creatures 🧪";},
-    statStr:"Strength", statSpd:"Speed", statMag:"Magic",
+    statStr:"Strength", statSpd:"Speed", statMag:"Magic", surprise:"Surprise",
+    shareCreatureOk:"🧬 Link copied! Send it to a friend so they can see your creature",
+    friendCreature:"🧬 A friend's creature!", makeFirst:"Create a creature first! 🧬",
     powers:["shoots rainbow beams","turns invisible","flies faster than a rocket","makes everyone laugh","breathes magic bubbles","runs on water","speaks every language","glows in the dark","grows flowers","stops time for a second","jumps to the moon","changes color"],
     storyHint:"Type ONE word and press send. It joins the story the whole world is writing live.",
     connecting:"Connecting…", send:"Send",
@@ -430,6 +440,15 @@ document.getElementById("lang").addEventListener("click",function(e){
   var b=e.target.closest("button"); if(!b)return;
   LANG=b.getAttribute("data-l"); localStorage.setItem("an_lang",LANG); applyLang();
 });
+(function(){
+  var mb=document.getElementById("muteBtn");
+  function paint(){ mb.textContent=muted?"🔇":"🔊"; mb.classList.toggle("on",!muted); }
+  paint();
+  mb.addEventListener("click",function(){
+    muted=!muted; localStorage.setItem("an_muted",muted?"1":"0"); paint();
+    if(!muted) blip(760,"triangle");
+  });
+})();
 
 /* ============================ navigation ============================ */
 function show(id){
@@ -1068,22 +1087,49 @@ function statBar(label,val,color){
     +'<div style="height:10px;background:var(--bg);border-radius:6px;overflow:hidden;border:1px solid var(--line)">'
     +'<div style="height:100%;width:'+val+'%;background:'+color+'"></div></div></div>';
 }
-document.getElementById("makeCreature").addEventListener("click",function(){
-  var a=ANIMALS[pickA], b=ANIMALS[pickB];
+var lastCreature=null;
+function renderCreature(ai,bi,pi,stats){
+  var a=ANIMALS[ai], b=ANIMALS[bi];
   var name=mashName(a,b);
-  var pw=t().powers[(Math.random()*t().powers.length)|0];
-  var s1=20+((Math.random()*80)|0), s2=20+((Math.random()*80)|0), s3=20+((Math.random()*80)|0);
+  var pw=t().powers[pi%t().powers.length];
   document.getElementById("creatureCard").innerHTML=
     '<div class="cap" style="text-align:center;border-color:var(--p3)">'
     +'<div style="font-size:60px;line-height:1">'+a.e+b.e+'</div>'
     +'<div style="font-family:Sora;font-size:26px;font-weight:800;margin:6px 0;background:linear-gradient(90deg,'+a.c+','+b.c+');-webkit-background-clip:text;background-clip:text;color:transparent">'+name+'</div>'
     +'<div style="font-size:14px;margin-bottom:10px">⚡ '+t().power+': <b>'+pw+'</b></div>'
     +'<div style="text-align:left">'
-    +statBar(t().statStr,s1,"#ff6b6b")+statBar(t().statSpd,s2,"#38e8c8")+statBar(t().statMag,s3,"#7c5cff")
+    +statBar(t().statStr,stats[0],"#ff6b6b")+statBar(t().statSpd,stats[1],"#38e8c8")+statBar(t().statMag,stats[2],"#7c5cff")
     +'</div></div>';
-  creatures.push(a.e+b.e);
+  lastCreature={a:ai,b:bi,p:pi,s:stats};
+}
+function makeCreature(){
+  var pi=(Math.random()*t().powers.length)|0;
+  var stats=[20+((Math.random()*80)|0),20+((Math.random()*80)|0),20+((Math.random()*80)|0)];
+  renderCreature(pickA,pickB,pi,stats);
+  creatures.push(ANIMALS[pickA].e+ANIMALS[pickB].e);
   blip(880,"triangle"); celebrate(40); renderColl();
+}
+document.getElementById("makeCreature").addEventListener("click",makeCreature);
+document.getElementById("surpriseCreature").addEventListener("click",function(){
+  pickA=(Math.random()*ANIMALS.length)|0;
+  do{ pickB=(Math.random()*ANIMALS.length)|0; }while(pickB===pickA);
+  renderAnimals(); makeCreature();
 });
+document.getElementById("shareCreature").addEventListener("click",function(){
+  if(!lastCreature){ alert(t().makeFirst); return; }
+  var link=location.href.split("#")[0]+"#c="+encodeURIComponent(btoa(JSON.stringify(lastCreature)));
+  blip(700,"triangle");
+  try{
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(link).then(function(){toast(t().shareCreatureOk);},function(){window.prompt(t().shareCreatureOk,link);});
+    } else { window.prompt(t().shareCreatureOk,link); }
+  }catch(e){ window.prompt(t().shareCreatureOk,link); }
+});
+var pendingCreature=null;
+(function(){
+  try{ var mm=location.hash.match(/[#&]c=([^&]+)/);
+    if(mm){ pendingCreature=JSON.parse(atob(decodeURIComponent(mm[1]))); } }catch(e){ pendingCreature=null; }
+})();
 function renderColl(){
   var el=document.getElementById("creatureColl"); if(!el) return;
   if(!creatures.length){ el.textContent=""; return; }
@@ -1113,6 +1159,13 @@ window.addEventListener("resize",function(){ if(document.getElementById("doodle"
 applyLang();
 renderCapsules();
 if(pendingSong){ show("doodle"); setTimeout(function(){ loadSong(pendingSong); },160); }
+else if(pendingCreature){
+  var pc=pendingCreature;
+  if(typeof pc.a==="number") pickA=pc.a%ANIMALS.length;
+  if(typeof pc.b==="number") pickB=pc.b%ANIMALS.length;
+  show("creature");
+  setTimeout(function(){ renderAnimals(); renderCreature(pickA,pickB,pc.p||0,pc.s||[50,50,50]); toast(t().friendCreature); },160);
+}
 </script>
 </body>
 </html>
