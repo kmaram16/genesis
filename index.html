@@ -90,6 +90,8 @@
   .btn.pink{background:linear-gradient(135deg,var(--p3),var(--p1))}
   .btn.gold{background:linear-gradient(135deg,var(--p4),var(--p3))}
   .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn,.onoff,.mood,.lang button{transition:transform .08s ease, background .15s}
+  .btn:active,.onoff:active,.mood:active,.lang button:active{transform:scale(.95)}
   canvas{display:block;width:100%;border-radius:16px;background:#0a0b1e;border:1px solid var(--line);touch-action:none}
   /* story */
   .story{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:16px;min-height:120px;
@@ -197,6 +199,7 @@
       <p class="hint" data-t="storyHint">Escribe UNA palabra y pulsa enviar. Se añade a la historia que escribe todo el mundo en vivo.</p>
       <div class="dot" id="storyStatus"><b></b><span data-t="connecting">Conectando…</span></div>
       <div class="story" id="storyBox" style="margin-top:12px"></div>
+      <div class="small" id="storyCount" style="margin:8px 0 4px"></div>
       <div class="row">
         <input type="text" id="wordIn" maxlength="18" placeholder="una palabra…" autocomplete="off" />
         <button class="btn" id="wordBtn" data-t="send">Enviar</button>
@@ -235,6 +238,7 @@
       <p class="hint" data-t="moodHint">¿Cómo te sientes hoy? Toca un ánimo y mira crecer tu planeta.</p>
       <div class="moods" id="moodBtns"></div>
       <canvas id="pcanvas" height="300"></canvas>
+      <div id="moodName" style="text-align:center;font-family:Sora;font-weight:800;font-size:18px;margin-top:10px"></div>
       <input class="note" id="moodNote" maxlength="80" />
       <div class="stat">
         <div><b id="mDays">0</b><span data-t="daysReg">días guardados</span></div>
@@ -369,6 +373,9 @@ var T = {
     storyHint:"Escribe UNA palabra y pulsa enviar. Se añade a la historia que escribe todo el mundo en vivo.",
     connecting:"Conectando…", send:"Enviar",
     storyNote:"Mantente amable: las palabras feas se bloquean. 🌈",
+    wordsCount:function(n){return "📝 "+n+(n===1?" palabra":" palabras")+" en la historia del mundo";},
+    capEmpty:"Todavía no tienes cápsulas. ¡Escribe tu primer mensaje al futuro! 🔒",
+    moodPick:"Toca cómo te sientes hoy 👆",
     online:function(n){return n+" escribiendo ahora";}, offlineStory:"Modo local (sin internet)",
     oneWord:"¡Solo UNA palabra sin espacios!", blocked:"Esa palabra no se permite 🌈",
     doodleHint:"Dibuja en el recuadro. Arriba = notas altas, abajo = notas bajas. Pulsa ▶ para oír tu dibujo.",
@@ -403,6 +410,9 @@ var T = {
     storyHint:"Type ONE word and press send. It joins the story the whole world is writing live.",
     connecting:"Connecting…", send:"Send",
     storyNote:"Stay kind: rude words get blocked. 🌈",
+    wordsCount:function(n){return "📝 "+n+(n===1?" word":" words")+" in the world story";},
+    capEmpty:"You have no capsules yet. Write your first message to the future! 🔒",
+    moodPick:"Tap how you feel today 👆",
     online:function(n){return n+" writing now";}, offlineStory:"Local mode (no internet)",
     oneWord:"Only ONE word, no spaces!", blocked:"That word is not allowed 🌈",
     doodleHint:"Draw in the box. Top = high notes, bottom = low notes. Press ▶ to hear your drawing.",
@@ -455,8 +465,13 @@ function show(id){
   if(typeof stopPlay==="function" && id!=="doodle") stopPlay();
   document.querySelectorAll(".view").forEach(function(v){v.classList.remove("on");});
   document.getElementById(id).classList.add("on");
+  if(id==="story") setTimeout(function(){ try{ wordIn.focus(); }catch(e){} },60);
   if(id==="doodle") setTimeout(fitDoodle,30);
   if(id==="mood") setTimeout(function(){fitPlanet();drawPlanet(moodT);if(!moodRAF)moodRAF=requestAnimationFrame(animMood);},30);
+  if(id==="capsule"){
+    var unlockedToday=capsules.some(function(c){return c.date===todayStr();});
+    if(unlockedToday) setTimeout(function(){ celebrate(50); },200);
+  }
   if(id==="idea" && typeof updateIdeaCount==="function") updateIdeaCount();
   if(id==="creature" && typeof renderAnimals==="function"){ renderAnimals(); renderColl(); }
   if(id==="home" && typeof setFocus==="function") setFocus(focusIdx);
@@ -495,6 +510,8 @@ function renderStory(animateLast){
     storyBox.appendChild(s);
   });
   storyBox.scrollTop = storyBox.scrollHeight;
+  var sc=document.getElementById("storyCount");
+  if(sc) sc.textContent = story.length ? t().wordsCount(story.length) : "";
 }
 function addWord(w, mine){
   story.push({w:w, mine:!!mine});
@@ -514,7 +531,7 @@ function sendWord(){
   addWord(w,true);
   blip(880,"triangle"); celebrate(26);
   if(mqttOK){ try{ mqttClient.publish("kmm/algonuevo/story", JSON.stringify({w:w,id:CLIENT_ID})); }catch(e){} publishFull(); }
-  wordIn.value="";
+  wordIn.value=""; wordIn.focus();
 }
 var fullTimer=null;
 function publishFull(){ // save the whole story (retained) so new kids see all of it
@@ -587,7 +604,9 @@ var points=[], drawing=false;
 var INSTRUMENTS=["piano","music","robot","flute"], instIdx=0;
 function fitDoodle(){
   var r=dcanvas.getBoundingClientRect();
-  dcanvas.width=r.width; redrawDoodle();
+  dcanvas.width=r.width;
+  dcanvas.height=Math.max(240,Math.round(Math.min(window.innerHeight*0.42,360)));
+  redrawDoodle();
 }
 function redrawDoodle(){
   dctx.fillStyle="#0a0b1e"; dctx.fillRect(0,0,dcanvas.width,dcanvas.height);
@@ -596,11 +615,12 @@ function redrawDoodle(){
   for(var y=0;y<dcanvas.height;y+=dcanvas.height/6){dctx.beginPath();dctx.moveTo(0,y);dctx.lineTo(dcanvas.width,y);dctx.stroke();}
   if(points.length>1){
     var grad=dctx.createLinearGradient(0,0,dcanvas.width,0);
-    grad.addColorStop(0,"#7c5cff");grad.addColorStop(1,"#38e8c8");
-    dctx.strokeStyle=grad; dctx.lineWidth=4; dctx.lineJoin="round"; dctx.lineCap="round";
+    grad.addColorStop(0,"#7c5cff");grad.addColorStop(0.5,"#38e8c8");grad.addColorStop(1,"#ff8bd1");
+    dctx.strokeStyle=grad; dctx.lineWidth=6; dctx.lineJoin="round"; dctx.lineCap="round";
+    dctx.shadowColor="#38e8c8"; dctx.shadowBlur=14;
     dctx.beginPath(); dctx.moveTo(points[0].x,points[0].y);
     for(var i=1;i<points.length;i++) dctx.lineTo(points[i].x,points[i].y);
-    dctx.stroke();
+    dctx.stroke(); dctx.shadowBlur=0;
   }
 }
 function dpos(e){
@@ -768,6 +788,8 @@ function renderMoodBtns(){
     b.setAttribute("data-k",k);
     box.appendChild(b);
   });
+  var nameEl=document.getElementById("moodName");
+  if(nameEl){ nameEl.textContent = today ? (MOODS[today].emoji+" "+t().moods[today]) : t().moodPick; }
   var noteEl=document.getElementById("moodNote");
   if(noteEl){
     noteEl.placeholder = LANG==="es"?"¿Por qué te sientes así? (opcional)":"Why do you feel this way? (optional)";
@@ -879,6 +901,10 @@ document.getElementById("capBtn").addEventListener("click",function(){
 function daysBetween(a,b){return Math.round((new Date(b)-new Date(a))/86400000);}
 function renderCapsules(){
   var box=document.getElementById("capList"); if(!box)return; box.innerHTML="";
+  if(!capsules.length){
+    box.innerHTML='<div class="cap" style="text-align:center;color:var(--muted)">'+t().capEmpty+'</div>';
+    return;
+  }
   capsules.slice().sort(function(a,b){return a.date<b.date?-1:1;}).forEach(function(c,idx){
     var open = todayStr()>=c.date;
     var d=document.createElement("div"); d.className="cap";
