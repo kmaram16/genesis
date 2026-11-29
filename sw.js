@@ -1,5 +1,5 @@
 /* GENESIS service worker — makes the app installable & work offline */
-var CACHE = "genesis-v3";
+var CACHE = "genesis-v4";
 var ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", function (e) {
